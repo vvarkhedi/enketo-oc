@@ -28,4 +28,34 @@ describe('Survey Controller', () => {
             });
         });
     });
+
+    describe('brand logo: ', () => {
+        const LOGO = /alt="brand logo"/;
+
+        it('is not rendered on the preview route', (done) => {
+            request(app)
+                .get('/preview')
+                .expect(200)
+                .expect((res) => {
+                    if (LOGO.test(res.text)) {
+                        throw new Error('preview rendered the brand logo');
+                    }
+                })
+                .end(done);
+        });
+
+        ['/x/abcd', '/abcd'].forEach((endpoint) => {
+            it(`is still rendered on data-entry endpoint ${endpoint}`, (done) => {
+                request(app)
+                    .get(endpoint)
+                    .expect(200)
+                    .expect((res) => {
+                        if (!LOGO.test(res.text)) {
+                            throw new Error(`${endpoint} lost the brand logo`);
+                        }
+                    })
+                    .end(done);
+            });
+        });
+    });
 });

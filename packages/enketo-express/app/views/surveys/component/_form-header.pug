@@ -4,7 +4,8 @@ header.form-header
       .offline-enabled__icon.not-enabled(title="This form is able to launch offline")
       .offline-enabled__queue-length(title="Records Queued")
   .form-progress
-  if (logo.source)
+  //- No brand logo in preview: it isn't part of the form the participant will see.
+  if (logo.source && type !== 'preview')
     if (logo.href)
       a.form-header__branding(href=`${logo.href || '#'}`)
         .logo-wrapper
