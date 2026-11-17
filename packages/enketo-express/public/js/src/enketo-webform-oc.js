@@ -18,6 +18,7 @@ import events from './module/event';
 import formCache from './module/form-cache';
 import applicationCache from './module/application-cache';
 import oc from './module/custom-oc';
+import { init as initPreviewTools } from './module/preview-tools-oc';
 
 const loader = document.querySelector('.main-loader');
 const formheader = document.querySelector('.main > .paper > .form-header');
@@ -362,6 +363,10 @@ function _init(formParts) {
                     }
                     if (settings.print) {
                         gui.applyPrintStyle();
+                    }
+                    // Study Designer's preview tools (annotations): preview only, never data entry.
+                    if (settings.type === 'preview') {
+                        initPreviewTools(formEl, settings);
                     }
                     localize(formEl);
                     resolve(formParts);

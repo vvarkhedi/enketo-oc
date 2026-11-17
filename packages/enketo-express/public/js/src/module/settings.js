@@ -27,6 +27,8 @@ const settingsMap = [
     'goToErrorUrl',
     { q: 'go_to_error_url', s: 'goToErrorUrl' },
     'interface',
+    // Form preview only (AI Assistant UX pass N8): show question annotations; enketo-webform-oc.js ignores it elsewhere.
+    'annotate',
 ];
 
 window.addEventListener(

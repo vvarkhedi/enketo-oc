@@ -1,0 +1,156 @@
+import {
+    ANNOTATE_CLASS,
+    addAnnotations,
+    describeQuestion,
+    init,
+    isAnnotateMessage,
+    setAnnotations,
+    shortenPaths,
+} from '../../public/js/src/module/preview-tools-oc';
+
+const parser = new DOMParser();
+
+// The markup enketo-transformer renders for a few questions: a required radio question, a date shown only when it
+// says yes with a constraint, a note with no node, and a calculated read-only item.
+const FORM = `
+<form class="or">
+  <fieldset class="question simple-select">
+    <fieldset><legend><span lang="" class="question-label active">Did the participant have an exacerbation?</span></legend>
+      <div class="option-wrapper">
+        <label><input type="radio" name="/data/exac/exac_yn" data-name="/data/exac/exac_yn" value="yes" data-type-xml="select1" data-required="true()"><span class="option-label active">Yes</span></label>
+      </div>
+    </fieldset>
+  </fieldset>
+  <label class="question non-select">
+    <span lang="" class="question-label active">Date of onset</span>
+    <input type="date" name="/data/exac/exac_onset" data-type-xml="date" data-required="true()"
+      data-relevant="/data/exac/exac_yn = 'yes'" data-constraint=". &lt;= today()">
+  </label>
+  <label class="question note"><span class="question-label active">A note without a node</span></label>
+  <label class="question non-select readonly">
+    <span class="question-label active">Nights</span>
+    <input type="number" name="/data/hosp_nights" data-type-xml="int" data-calculate="../hosp_out - ../hosp_in" readonly>
+  </label>
+</form>`;
+
+function form() {
+    const el = parser.parseFromString(FORM, 'text/html').querySelector('form');
+    document.body.append(el);
+    return el;
+}
+
+describe('Preview tools: annotations (UX pass N8)', () => {
+    afterEach(() => {
+        document.querySelectorAll('form.or').forEach((f) => f.remove());
+    });
+
+    it('shortens node paths to their last step and leaves strings and functions alone', () => {
+        expect(shortenPaths("/data/exac/exac_yn = 'yes'")).to.equal(
+            "exac_yn = 'yes'"
+        );
+        expect(shortenPaths('../hosp_out - ../hosp_in')).to.equal(
+            'hosp_out - hosp_in'
+        );
+        expect(
+            shortenPaths(". <= today() and selected(/data/a/b, '/data/x')")
+        ).to.equal(". <= today() and selected(b, '/data/x')");
+        expect(shortenPaths(undefined)).to.equal('');
+    });
+
+    it('describes each question from its rendered attributes', () => {
+        const el = form();
+        const [radio, date, note, calc] = el.querySelectorAll('.question');
+        expect(describeQuestion(radio)).to.deep.equal([
+            { text: 'exac_yn', kind: 'name' },
+            { text: 'select_one', kind: 'type' },
+            { text: 'required', kind: 'required' },
+        ]);
+        expect(describeQuestion(date)).to.deep.equal([
+            { text: 'exac_onset', kind: 'name' },
+            { text: 'date', kind: 'type' },
+            { text: 'required', kind: 'required' },
+            { text: "shown if exac_yn = 'yes'", kind: 'relevant' },
+            { text: 'constraint: . <= today()', kind: 'constraint' },
+        ]);
+        expect(describeQuestion(note)).to.deep.equal([]);
+        expect(describeQuestion(calc).map((b) => b.text)).to.deep.equal([
+            'hosp_nights',
+            'integer',
+            'calculated',
+        ]);
+    });
+
+    it('adds one badge row per question after its label, never focusable, and again only where one is missing', () => {
+        const el = form();
+        addAnnotations(el);
+        addAnnotations(el);
+        const rows = el.querySelectorAll('.oc-annotations');
+        expect(rows.length).to.equal(3);
+        expect(rows[0].previousElementSibling.tagName).to.equal('LEGEND');
+        expect(
+            rows[1].previousElementSibling.classList.contains('question-label')
+        ).to.equal(true);
+        expect(
+            el.querySelectorAll(
+                '.oc-annotations [tabindex], .oc-annotations input, .oc-annotations button'
+            ).length
+        ).to.equal(0);
+        expect(
+            rows[1].querySelector('.oc-annotation--relevant').textContent
+        ).to.equal("shown if exac_yn = 'yes'");
+    });
+
+    it('shows the badges only while the form carries the annotate class', () => {
+        const el = form();
+        init(el, { annotate: '1' }, window);
+        expect(el.classList.contains(ANNOTATE_CLASS)).to.equal(true);
+        expect(
+            getComputedStyle(el.querySelector('.oc-annotations')).display
+        ).to.equal('flex');
+        setAnnotations(el, false);
+        expect(
+            getComputedStyle(el.querySelector('.oc-annotations')).display
+        ).to.equal('none');
+    });
+
+    it('takes the toggle only from the parent window at parent_window_origin, and only when well-formed', () => {
+        const parent = {};
+        const ok = {
+            origin: 'https://sd.example',
+            source: parent,
+            data: { type: 'oc-preview-annotate', on: true },
+        };
+        expect(isAnnotateMessage(ok, 'https://sd.example', parent)).to.equal(
+            true
+        );
+        expect(
+            isAnnotateMessage(
+                { ...ok, origin: 'https://evil.example' },
+                'https://sd.example',
+                parent
+            )
+        ).to.equal(false);
+        expect(
+            isAnnotateMessage(
+                { ...ok, source: {} },
+                'https://sd.example',
+                parent
+            )
+        ).to.equal(false);
+        expect(isAnnotateMessage(ok, undefined, parent)).to.equal(false);
+        expect(
+            isAnnotateMessage(
+                { ...ok, data: { type: 'oc-preview-annotate', on: 'yes' } },
+                'https://sd.example',
+                parent
+            )
+        ).to.equal(false);
+        expect(
+            isAnnotateMessage(
+                { ...ok, data: { type: 'other', on: true } },
+                'https://sd.example',
+                parent
+            )
+        ).to.equal(false);
+    });
+});
