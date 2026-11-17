@@ -1,5 +1,6 @@
 /**
- * Form preview tools for Study Designer (AI Assistant UX pass): annotations (N8) show each question's name, type,
+ * Form preview tools for Study Designer (AI Assistant UX pass). Flags (N9) let a designer mark a question for follow-up.
+ * Annotations (N8) show each question's name, type,
  * required flag, relevance, constraint and calculation, read from the rendered form's own attributes. Preview only:
  * enketo-webform-oc.js calls init() only when settings.type is 'preview'. Nothing here is submitted or focusable, and
  * no message is accepted from any window but the parent at parent_window_origin.
@@ -7,6 +8,12 @@
 
 export const ANNOTATE_CLASS = 'oc-annotate';
 export const ANNOTATE_MESSAGE = 'oc-preview-annotate';
+export const FLAG_MESSAGE = 'oc-preview-flag';
+export const FLAGGED_MESSAGE = 'oc-preview-flagged';
+
+const FLAG_CLASS = 'oc-flag';
+const FLAGGED_CLASS = 'oc-flagged';
+const MAX_LABEL = 200;
 
 const ANNOTATIONS_CLASS = 'oc-annotations';
 const STYLE_ID = 'oc-preview-tools-style';
@@ -27,6 +34,14 @@ form.or.${ANNOTATE_CLASS} .${ANNOTATIONS_CLASS} { display: flex; }
   border: 1px solid #d4dde8; border-radius: 4px; padding: 2px 6px; overflow-wrap: anywhere; }
 .${ANNOTATIONS_CLASS} span.oc-annotation--required { background: #fdecea; color: #8a1f1f; border-color: #f3c6c1; }
 .${ANNOTATIONS_CLASS} span.oc-annotation--relevant { background: #e9f7ef; color: #1b5e3a; border-color: #bfe3cd; }
+form.or .question.oc-has-flag { position: relative; }
+.${FLAG_CLASS} { position: absolute; top: 6px; right: 6px; z-index: 2; opacity: 0; font-size: 12px; padding: 3px 8px;
+  border: 1px solid #d0d0d0; border-radius: 6px; background: #fff; color: #8a4500; cursor: pointer; }
+.question:hover > .${FLAG_CLASS}, .question:focus-within > .${FLAG_CLASS}, .${FLAG_CLASS}:focus-visible { opacity: 1; }
+.${FLAG_CLASS}:focus-visible { outline: 3px solid #272948; outline-offset: 2px; }
+.question.${FLAGGED_CLASS} { background: #fff4e5; border-radius: 6px; }
+.question.${FLAGGED_CLASS} > .${FLAG_CLASS} { opacity: 1; background: #8a4500; color: #fff; border-color: #8a4500; }
+@media (prefers-reduced-motion: reduce) { .${FLAG_CLASS} { transition: none; } }
 `;
 
 /**
@@ -192,6 +207,84 @@ export function isAnnotateMessage(event, origin, parent) {
     );
 }
 
+/** The question's label as plain text, for the flag's note: the active language's label, whitespace collapsed. */
+function labelOf(question) {
+    const label =
+        question.querySelector('.question-label.active') ||
+        question.querySelector('.question-label');
+    const text = label ? label.textContent.replace(/\s+/g, ' ').trim() : '';
+    return text.length > MAX_LABEL ? `${text.slice(0, MAX_LABEL - 1)}…` : text;
+}
+
+/**
+ * Adds a "Flag" button to every question with a node that has none yet (N9). A click posts the question's name and
+ * label to the parent at parent_window_origin; nothing is stored here. The button is a plain button: it is not part of
+ * the form's data.
+ *
+ * @param {Element} formEl - the form.or element
+ * @param {(message: {type: string, name: string, label: string}) => void} post - sends a message to the parent
+ */
+export function addFlagButtons(formEl, post) {
+    formEl.querySelectorAll('.question').forEach((question) => {
+        if (question.querySelector(`:scope > .${FLAG_CLASS}`)) {
+            return;
+        }
+        const items = describeQuestion(question);
+        if (!items.length) {
+            return;
+        }
+        const name = items[0].text;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = FLAG_CLASS;
+        button.dataset.flagFor = name;
+        button.textContent = '⚑ Flag';
+        button.setAttribute('aria-label', `Flag ${name} for follow-up`);
+        button.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            post({ type: FLAG_MESSAGE, name, label: labelOf(question) });
+        });
+        question.classList.add('oc-has-flag');
+        question.append(button);
+    });
+}
+
+/**
+ * Marks the questions Study Designer says are flagged (their names), and unmarks the rest.
+ *
+ * @param {Element} formEl - the form.or element
+ * @param {Array<string>} names - the flagged questions' names
+ */
+export function markFlagged(formEl, names) {
+    const flagged = new Set(Array.isArray(names) ? names : []);
+    formEl.querySelectorAll(`.${FLAG_CLASS}`).forEach((button) => {
+        const on = flagged.has(button.dataset.flagFor);
+        button.parentElement.classList.toggle(FLAGGED_CLASS, on);
+        button.textContent = on ? '⚑ Flagged' : '⚑ Flag';
+    });
+}
+
+/**
+ * Whether a message is the list of flagged questions from the parent page, sent like the annotations toggle.
+ *
+ * @param {MessageEvent} event - a message event
+ * @param {string} origin - settings.parentWindowOrigin
+ * @param {Window} parent - the window allowed to send it
+ * @return {boolean} whether to act on it
+ */
+export function isFlaggedMessage(event, origin, parent) {
+    return (
+        !!origin &&
+        event.origin === origin &&
+        event.source === parent &&
+        !!event.data &&
+        event.data.type === FLAGGED_MESSAGE &&
+        Array.isArray(event.data.names) &&
+        event.data.names.every((n) => typeof n === 'string')
+    );
+}
+
 /**
  * Sets up the preview tools on a rendered preview form.
  *
@@ -206,10 +299,27 @@ export function init(formEl, settings, win = window) {
         formEl,
         settings.annotate === '1' || settings.annotate === 'true'
     );
-    formEl.addEventListener('addrepeat', () => addAnnotations(formEl));
+    const origin = settings.parentWindowOrigin;
+    // Flags need the page that asked for them to be there to take them: only with flag=1 and a parent origin.
+    const flags =
+        (settings.flag === '1' || settings.flag === 'true') &&
+        !!origin &&
+        win.parent !== win;
+    const post = (message) => win.parent.postMessage(message, origin);
+    if (flags) {
+        addFlagButtons(formEl, post);
+    }
+    formEl.addEventListener('addrepeat', () => {
+        addAnnotations(formEl);
+        if (flags) {
+            addFlagButtons(formEl, post);
+        }
+    });
     win.addEventListener('message', (event) => {
-        if (isAnnotateMessage(event, settings.parentWindowOrigin, win.parent)) {
+        if (isAnnotateMessage(event, origin, win.parent)) {
             setAnnotations(formEl, event.data.on);
+        } else if (flags && isFlaggedMessage(event, origin, win.parent)) {
+            markFlagged(formEl, event.data.names);
         }
     });
 }
@@ -221,4 +331,7 @@ export default {
     describeQuestion,
     shortenPaths,
     isAnnotateMessage,
+    addFlagButtons,
+    markFlagged,
+    isFlaggedMessage,
 };

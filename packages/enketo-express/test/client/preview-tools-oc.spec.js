@@ -1,5 +1,8 @@
 import {
     ANNOTATE_CLASS,
+    addFlagButtons,
+    isFlaggedMessage,
+    markFlagged,
     addAnnotations,
     describeQuestion,
     init,
@@ -152,5 +155,82 @@ describe('Preview tools: annotations (UX pass N8)', () => {
                 parent
             )
         ).to.equal(false);
+    });
+});
+
+describe('Preview tools: flags (UX pass N9)', () => {
+    afterEach(() => {
+        document.querySelectorAll('form.or').forEach((f) => f.remove());
+    });
+
+    it('adds one Flag button per question with a node, which posts its name and label and stores nothing', () => {
+        const el = form();
+        const posted = [];
+        addFlagButtons(el, (m) => posted.push(m));
+        addFlagButtons(el, (m) => posted.push(m));
+        const buttons = el.querySelectorAll('button.oc-flag');
+        expect(buttons.length).to.equal(3);
+        expect(buttons[1].type).to.equal('button');
+        expect(buttons[1].hasAttribute('name')).to.equal(false);
+        expect(buttons[1].getAttribute('aria-label')).to.equal(
+            'Flag exac_onset for follow-up'
+        );
+        buttons[1].click();
+        expect(posted).to.deep.equal([
+            {
+                type: 'oc-preview-flag',
+                name: 'exac_onset',
+                label: 'Date of onset',
+            },
+        ]);
+    });
+
+    it('marks the questions the parent says are flagged, and unmarks the rest', () => {
+        const el = form();
+        addFlagButtons(el, () => {});
+        markFlagged(el, ['exac_yn']);
+        const [radio, date] = el.querySelectorAll('.question');
+        expect(radio.classList.contains('oc-flagged')).to.equal(true);
+        expect(radio.querySelector('.oc-flag').textContent).to.equal(
+            '⚑ Flagged'
+        );
+        expect(date.classList.contains('oc-flagged')).to.equal(false);
+        markFlagged(el, []);
+        expect(radio.classList.contains('oc-flagged')).to.equal(false);
+    });
+
+    it('takes the flagged list only from the parent at parent_window_origin, well-formed', () => {
+        const parent = {};
+        const ok = {
+            origin: 'https://sd.example',
+            source: parent,
+            data: { type: 'oc-preview-flagged', names: ['exac_yn'] },
+        };
+        expect(isFlaggedMessage(ok, 'https://sd.example', parent)).to.equal(
+            true
+        );
+        expect(
+            isFlaggedMessage(
+                { ...ok, origin: 'https://x.example' },
+                'https://sd.example',
+                parent
+            )
+        ).to.equal(false);
+        expect(
+            isFlaggedMessage(
+                { ...ok, data: { type: 'oc-preview-flagged', names: [1] } },
+                'https://sd.example',
+                parent
+            )
+        ).to.equal(false);
+    });
+
+    it('shows no Flag buttons without flag=1 or without a parent origin', () => {
+        const el = form();
+        init(el, { flag: '1' }, window);
+        expect(el.querySelectorAll('.oc-flag').length).to.equal(0);
+        const other = form();
+        init(other, { parentWindowOrigin: 'https://sd.example' }, window);
+        expect(other.querySelectorAll('.oc-flag').length).to.equal(0);
     });
 });

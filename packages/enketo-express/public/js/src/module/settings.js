@@ -29,6 +29,8 @@ const settingsMap = [
     'interface',
     // Form preview only (AI Assistant UX pass N8): show question annotations; enketo-webform-oc.js ignores it elsewhere.
     'annotate',
+    // Form preview only (N9): a Flag button on each question, which posts to parent_window_origin.
+    'flag',
 ];
 
 window.addEventListener(
