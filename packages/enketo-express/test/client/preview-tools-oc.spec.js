@@ -9,6 +9,7 @@ import {
     isAnnotateMessage,
     setAnnotations,
     shortenPaths,
+    withoutNoteClauses,
 } from '../../public/js/src/module/preview-tools-oc';
 
 const parser = new DOMParser();
@@ -232,5 +233,42 @@ describe('Preview tools: flags (UX pass N9)', () => {
         const other = form();
         init(other, { parentWindowOrigin: 'https://sd.example' }, window);
         expect(other.querySelectorAll('.oc-flag').length).to.equal(0);
+    });
+});
+
+describe('Preview tools: OpenClinica forms (UX pass N8, found in the running stack)', () => {
+    afterEach(() => {
+        document.querySelectorAll('form.or').forEach((f) => f.remove());
+    });
+
+    it('drops the discrepancy-note clauses OpenClinica adds to a constraint', () => {
+        expect(
+            withoutNoteClauses(
+                "(. >= 0 and . <= 60) or comment-status(/data/hosp_nights_comment)='new' or comment-status(/data/hosp_nights_comment)='updated' or comment-status(/data/hosp_nights_comment)='closed'"
+            )
+        ).to.equal('. >= 0 and . <= 60');
+        expect(withoutNoteClauses('(a) or (b)')).to.equal('(a) or (b)');
+        expect(withoutNoteClauses('. <= today()')).to.equal('. <= today()');
+    });
+
+    it('names a select by its control and skips the hidden discrepancy-note fields', () => {
+        const el = parser
+            .parseFromString(
+                `<form class="or">
+                  <fieldset class="question simple-select"><fieldset><legend><span class="question-label active">Q</span></legend>
+                    <label><input type="radio" name="/data/g/q1" data-name="/data/g/q1" value="yes" data-type-xml="string"></label>
+                  </fieldset></fieldset>
+                  <label class="question or-appearance-dn"><input type="text" name="/data/g/q1_comment" data-type-xml="string"></label>
+                </form>`,
+                'text/html'
+            )
+            .querySelector('form');
+        document.body.append(el);
+        const [select, note] = el.querySelectorAll('.question');
+        expect(describeQuestion(select).map((b) => b.text)).to.deep.equal([
+            'q1',
+            'select_one',
+        ]);
+        expect(describeQuestion(note)).to.deep.equal([]);
     });
 });

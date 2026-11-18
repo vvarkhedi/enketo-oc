@@ -70,6 +70,46 @@ export function shortenPaths(expr) {
         .trim();
 }
 
+/**
+ * An OpenClinica expression without the clauses OpenClinica adds for discrepancy notes
+ * (or comment-status(x_comment)='new' ...), and without the brackets they leave around the designer's own expression.
+ *
+ * @param {string} expr - a data-constraint or data-relevant value
+ * @return {string} the designer's own expression
+ */
+export function withoutNoteClauses(expr) {
+    if (typeof expr !== 'string') {
+        return '';
+    }
+    const own = expr
+        .replace(/\s+or\s+comment-status\([^)]*\)\s*=\s*'[^']*'/g, '')
+        .trim();
+    const wrapped = /^\((.*)\)$/.exec(own);
+    // Unwrap only one pair that encloses the whole expression: "(a) or (b)" keeps its brackets.
+    if (wrapped && !/\)[^(]*\(/.test(wrapped[1])) {
+        return wrapped[1].trim();
+    }
+    return own;
+}
+
+/** The XLSForm type of a question: its control says select_one or select_multiple, its data type says the rest. */
+function typeOf(control) {
+    if (
+        control.type === 'radio' ||
+        (control.tagName === 'SELECT' && !control.multiple)
+    ) {
+        return 'select_one';
+    }
+    if (
+        control.type === 'checkbox' ||
+        (control.tagName === 'SELECT' && control.multiple)
+    ) {
+        return 'select_multiple';
+    }
+    const type = control.dataset.typeXml;
+    return type ? TYPE_NAMES[type] || type : null;
+}
+
 /** The question's first control that carries its node: radios and checkboxes have data-name, the rest name. */
 function controlOf(question) {
     return question.querySelector(
@@ -85,7 +125,8 @@ function controlOf(question) {
  */
 export function describeQuestion(question) {
     const control = controlOf(question);
-    if (!control) {
+    // OpenClinica's discrepancy-note fields (hidden x_comment questions) are not the designer's questions.
+    if (!control || question.classList.contains('or-appearance-dn')) {
         return [];
     }
     const path = control.dataset.name || control.getAttribute('name') || '';
@@ -94,22 +135,26 @@ export function describeQuestion(question) {
         return [];
     }
     const out = [{ text: name, kind: 'name' }];
-    const type = control.dataset.typeXml;
+    const type = typeOf(control);
     if (type) {
-        out.push({ text: TYPE_NAMES[type] || type, kind: 'type' });
+        out.push({ text: type, kind: 'type' });
     }
     if (control.hasAttribute('data-required')) {
         out.push({ text: 'required', kind: 'required' });
     }
     if (control.dataset.relevant) {
         out.push({
-            text: `shown if ${shortenPaths(control.dataset.relevant)}`,
+            text: `shown if ${shortenPaths(
+                withoutNoteClauses(control.dataset.relevant)
+            )}`,
             kind: 'relevant',
         });
     }
     if (control.dataset.constraint) {
         out.push({
-            text: `constraint: ${shortenPaths(control.dataset.constraint)}`,
+            text: `constraint: ${shortenPaths(
+                withoutNoteClauses(control.dataset.constraint)
+            )}`,
             kind: 'constraint',
         });
     }
